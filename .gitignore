@@ -1,0 +1,10 @@
+﻿.venv/
+__pycache__/
+*.py[cod]
+models/*.pt
+models/*.pth
+models/*.safetensors
+models/*.gguf
+data/
+logs/
+*.log
