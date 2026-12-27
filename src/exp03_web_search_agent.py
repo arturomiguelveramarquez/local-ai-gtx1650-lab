@@ -1,7 +1,9 @@
 """
 Exp 03: Real agent. Local Qwen + search_web tool via Tavily.
+Interactive chat: you ask, the model decides when to search.
 The model requests, your code executes, the loop repeats until break.
-Includes rescue of tool calls written as JSON text.
+Max 3 searches per question, so the loop can never spin forever.
+Type /bye to exit.
 """
 import json
 import os
@@ -55,39 +57,52 @@ def call_in_text(content: str):
         return data.get("arguments", {}).get("query")
     return None
 
+def ask_agent(messages: list) -> str:
+    """One question in, one final answer out. Max 3 searches."""
+    searches = 0
+    while True:
+        response = ollama.chat(
+            model="qwen2.5-coder:7b",
+            messages=messages,
+            tools=tools,
+        )
+        msg = response["message"]
+        messages.append(msg)
+
+        if msg.get("tool_calls") and searches < 3:
+            searches += 1
+            for call in msg["tool_calls"]:
+                args = call["function"]["arguments"]
+                result = search_web(args["query"])
+                messages.append({"role": "tool", "content": result})
+            continue
+
+        query = call_in_text(msg.get("content", ""))
+        if query and searches < 3:
+            searches += 1
+            result = search_web(query)
+            messages.append({"role": "tool", "content": result})
+            continue
+
+        if msg.get("tool_calls") or query:
+            messages.append({"role": "user", "content": "Answer now with the data you already have. Do not search again."})
+            final = ollama.chat(model="qwen2.5-coder:7b", messages=messages)
+            return final["message"]["content"]
+
+        return msg["content"]
+
 messages = [
-    {"role": "system", "content": "You are a technical assistant. Before stating anything current or recent, use search_web. Do not invent data."},
-    {"role": "user", "content": "What happened on December 22, 2026 with Clint Eastwood?"},
+    {"role": "system", "content": "You are a technical assistant. Before stating anything current or recent, use search_web. Do not invent data. Answer in the language the user writes in."},
 ]
 
-turn = 0
+print("Local agent ready. Ask anything. Type /bye to exit.")
 while True:
-    turn += 1
-    print(f"\nLoop turn {turn}")
-    response = ollama.chat(
-        model="qwen2.5-coder:7b",
-        messages=messages,
-        tools=tools,
-    )
-    msg = response["message"]
-    messages.append(msg)
-
-    if msg.get("tool_calls"):
-        for call in msg["tool_calls"]:
-            args = call["function"]["arguments"]
-            result = search_web(args["query"])
-            messages.append({"role": "tool", "content": result})
-            print("   [loop] result logged; another turn")
+    question = input("\n>>> ").strip()
+    if question.lower() in ("/bye", "exit", "quit"):
+        print("Bye.")
+        break
+    if not question:
         continue
-
-    query = call_in_text(msg.get("content", ""))
-    if query:
-        print("   [loop] call rescued from text")
-        result = search_web(query)
-        messages.append({"role": "tool", "content": result})
-        print("   [loop] result logged; another turn")
-        continue
-
-    print("The model answered with text. Loop finished.")
-    print(msg["content"])
-    break
+    messages.append({"role": "user", "content": question})
+    answer = ask_agent(messages)
+    print(answer)
