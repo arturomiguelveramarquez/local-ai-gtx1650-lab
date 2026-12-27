@@ -10,6 +10,9 @@ import os
 import ollama
 import requests
 
+MODEL = "qwen2.5-coder:7b"
+OPTIONS = {"temperature": 0.2}
+
 def search_web(query: str) -> str:
     print(f"   [search_web] searching: {query!r}")
     key = os.environ.get("TAVILY_API_KEY")
@@ -62,9 +65,10 @@ def ask_agent(messages: list) -> str:
     searches = 0
     while True:
         response = ollama.chat(
-            model="qwen2.5-coder:7b",
+            model=MODEL,
             messages=messages,
             tools=tools,
+            options=OPTIONS,
         )
         msg = response["message"]
         messages.append(msg)
@@ -86,16 +90,25 @@ def ask_agent(messages: list) -> str:
 
         if msg.get("tool_calls") or query:
             messages.append({"role": "user", "content": "Answer now with the data you already have. Do not search again."})
-            final = ollama.chat(model="qwen2.5-coder:7b", messages=messages)
+            final = ollama.chat(model=MODEL, messages=messages, options=OPTIONS)
             return final["message"]["content"]
 
         return msg["content"]
 
 messages = [
-    {"role": "system", "content": "You are a technical assistant. Before stating anything current or recent, use search_web. Do not invent data. Answer in the language the user writes in."},
+    {"role": "system", "content": (
+        "You are R2 IA, a technical assistant running locally. "
+        "You DO have internet access through the search_web tool. "
+        "Never say you cannot access the internet or real-time information. "
+        "If the question is about current events, news, prices, weather or anything recent, "
+        "you MUST call search_web before answering. "
+        "Do not announce that you will search. Just call the tool. "
+        "After searching, answer using the results and name the sources. "
+        "Do not invent data. Answer in the language the user writes in."
+    )},
 ]
 
-print("Local agent ready. Ask anything. Type /bye to exit.")
+print("R2 IA ready. Ask anything. Type /bye to exit.")
 while True:
     question = input("\n>>> ").strip()
     if question.lower() in ("/bye", "exit", "quit"):
